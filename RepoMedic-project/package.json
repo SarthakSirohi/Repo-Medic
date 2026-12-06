@@ -1,0 +1,18 @@
+{
+  "name": "repomedic",
+  "version": "1.0.0",
+  "description": "Investigate GitHub issues with local code search and Ollama",
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "execa": "^10.2.1",
+    "ollama": "^0.6.4",
+    "zod": "^4.6.7"
+  }
+}
