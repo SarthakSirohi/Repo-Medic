@@ -4,11 +4,11 @@ import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { performance } from "node:perf_hooks";
 
-import { cloneRepo } from "./src/cloneRepo.js";
-import { askOllama } from "./src/askOllama.js";
-import { applyEdits } from "./src/applyEdits.js";
-import { checkChangedFiles } from "./src/checkChangedFiles.js";
-import { publishPullRequest } from "./src/publishPullRequest.js";
+import { cloneRepo } from "./cloneRepo.js";
+import { askOllama, InvalidModelOutputError } from "./askOllama.js";
+import { applyEdits } from "./applyEdits.js";
+import { checkChangedFiles } from "./checkChangedFiles.js";
+import { publishPullRequest } from "./publishPullRequest.js";
 
 const ignoredFolders = [
   ".git",
@@ -273,8 +273,13 @@ function checkRepositoryVersion(repo, expectedRef) {
 
 async function runTestsInDocker(repo) {
   const packageFile = path.join(repo, "package.json");
-  const packageText = await readFile(packageFile, "utf8");
-  const packageData = JSON.parse(packageText);
+  let packageData;
+
+  try {
+    packageData = JSON.parse(await readFile(packageFile, "utf8"));
+  } catch {
+    return "Skipped: no readable package.json in the repository.";
+  }
 
   if (!packageData.scripts || !packageData.scripts.test) {
     return "Skipped: package.json has no test script.";
@@ -287,12 +292,16 @@ async function runTestsInDocker(repo) {
   }
 
   const mountPath = repo.replaceAll("\\", "/");
+  const containerName = `repomedic-test-${Date.now()}`;
 
   const result = spawnSync(
     "docker",
     [
       "run",
       "--rm",
+      "--name", containerName,
+      // npm writes its cache and logs under HOME; the root filesystem is read-only.
+      "-e", "HOME=/workspace",
       "--network", "none",
       "--memory=1g",
       "--cpus=2",
@@ -306,16 +315,19 @@ async function runTestsInDocker(repo) {
     {
       encoding: "utf8",
       timeout: 120000,
-      maxBuffer: 1024 * 1024
+      maxBuffer: 10 * 1024 * 1024
     }
   );
 
   if (result.error && result.error.code === "ETIMEDOUT") {
+    // Killing the docker client does not stop the container itself.
+    spawnSync("docker", ["rm", "-f", containerName], { stdio: "ignore" });
     return "Timed out after 2 minutes.";
   }
 
   if (result.error) {
-    return `Could not run Docker: ${result.error.message}`;
+    // Docker is installed (checked above), so this is a failed run, not a skip.
+    return `Failed\nCould not complete the Docker test run: ${result.error.message}`;
   }
 
   if (result.status === 0) {
@@ -401,12 +413,25 @@ export async function investigate({
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       console.log(`Attempt ${attempt} of 3`);
 
-      const answer = await askOllama({
-        issue,
-        codeContext,
-        model,
-        previousTestError: previousError
-      });
+      let answer;
+
+      try {
+        answer = await askOllama({
+          issue,
+          codeContext,
+          model,
+          previousTestError: previousError
+        });
+      } catch (error) {
+        // A malformed reply is worth retrying; a connection error is not.
+        if (!(error instanceof InvalidModelOutputError)) {
+          throw error;
+        }
+
+        previousError = error.message;
+        testResult = `Model reply was invalid: ${previousError}`;
+        continue;
+      }
 
       plan = answer.plan;
       tokensUsed += answer.tokensUsed;

@@ -1,6 +1,8 @@
 import { Ollama } from "ollama";
 import * as z from "zod";
 
+export class InvalidModelOutputError extends Error {}
+
 const FileEditSchema = z.object({
   path: z.string().min(1),
   old_text: z.string().min(1),
@@ -60,8 +62,15 @@ ${codeContext}
     messages: [{ role: "user", content: prompt }]
   });
 
-  const rawJson = JSON.parse(response.message.content);
-  const plan = EditPlanSchema.parse(rawJson);
+  let plan;
+
+  try {
+    plan = EditPlanSchema.parse(JSON.parse(response.message.content));
+  } catch (error) {
+    throw new InvalidModelOutputError(
+      `The reply was not valid edit-plan JSON: ${error.message}`
+    );
+  }
 
   const tokensUsed =
     (response.prompt_eval_count || 0) + (response.eval_count || 0);
