@@ -2,7 +2,20 @@ import { investigate } from "./investigate.js";
 
 function readOption(name) {
   const place = process.argv.indexOf(name);
-  return place === -1 ? undefined : process.argv[place + 1];
+
+  if (place === -1) {
+    return undefined;
+  }
+
+  const value = process.argv[place + 1];
+
+  // "--repo --run-tests" must not treat "--run-tests" as the repo path.
+  if (value === undefined || value.startsWith("--")) {
+    console.error(`RepoMedic: ${name} needs a value.`);
+    process.exit(1);
+  }
+
+  return value;
 }
 
 const repo = readOption("--repo");
@@ -22,7 +35,7 @@ try {
     repo,
     issueUrl: issue,
     expectedRef: readOption("--ref"),
-    model: readOption("--model") || "llama3.2",
+    model: readOption("--model") || "qwen2.5-coder:7b",
     runTests: process.argv.includes("--run-tests")
   });
 

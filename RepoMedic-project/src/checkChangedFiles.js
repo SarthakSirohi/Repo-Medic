@@ -15,14 +15,29 @@ export async function checkChangedFiles(repoPath, allowedPaths) {
 
   const { stdout } = await execa(
     "git",
-    ["status", "--short", "--untracked-files=all"],
-    { cwd: repoPath }
+    ["status", "--porcelain", "-z", "--untracked-files=all"],
+    { cwd: repoPath, stripFinalNewline: false }
   );
 
-  const changedPaths = stdout
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => line.slice(3).replaceAll("\\", "/"));
+  // -z gives raw, unquoted paths ("my file.js", not "\"my file.js\"").
+  // A rename entry ("R  new\0old\0") is followed by its original path.
+  const entries = stdout.split("\0");
+  const changedPaths = [];
+
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i];
+
+    if (!entry) {
+      continue;
+    }
+
+    changedPaths.push(entry.slice(3));
+
+    if (entry[0] === "R" || entry[0] === "C") {
+      changedPaths.push(entries[i + 1]);
+      i += 1;
+    }
+  }
 
   for (const file of changedPaths) {
     if (!allowedPaths.has(file)) {

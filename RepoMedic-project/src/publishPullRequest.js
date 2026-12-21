@@ -1,6 +1,9 @@
 import { execa } from "execa";
-import { question } from "node:readline/promises";
+import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
+
+// Keep the PR body well under GitHub's and Windows' command-line limits.
+const maxTestOutput = 4000;
 
 export async function publishPullRequest({
   repoPath,
@@ -21,12 +24,18 @@ export async function publishPullRequest({
   console.log(`Summary: ${summary}`);
   console.log(`Files: ${[...allowedPaths].join(", ")}`);
 
-  const approval = await question(
-    "Type APPROVE to publish the pull request: ",
-    { input: stdin, output: stdout }
-  );
+  const prompt = createInterface({ input: stdin, output: stdout });
+  let approval;
 
-  if (approval !== "APPROVE") {
+  try {
+    approval = await prompt.question(
+      "Type APPROVE to publish the pull request: "
+    );
+  } finally {
+    prompt.close();
+  }
+
+  if (approval.trim() !== "APPROVE") {
     console.log("Stopped. Nothing was pushed.");
     return null;
   }
@@ -61,6 +70,12 @@ export async function publishPullRequest({
     { cwd: repoPath }
   );
 
+  const testSummary =
+    testOutput.length > maxTestOutput
+      ? `(Output shortened to the last ${maxTestOutput} characters.)\n` +
+        testOutput.slice(-maxTestOutput)
+      : testOutput;
+
   const body = `## Summary
 
 ${summary}
@@ -69,7 +84,9 @@ Closes #${issue.number}.
 
 ## Tests
 
-${testOutput}
+~~~
+${testSummary}
+~~~
 
 Ollama tokens: ${tokensUsed}
 Elapsed seconds: ${elapsedSeconds}

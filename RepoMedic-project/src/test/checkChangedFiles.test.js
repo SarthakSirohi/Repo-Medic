@@ -73,3 +73,22 @@ test("rejects whitespace errors", async () => {
     await rm(repo, { recursive: true, force: true });
   }
 });
+test("accepts an allowed file whose name contains a space", async () => {
+  const repo = await makeGitRepo();
+
+  try {
+    await writeFile(path.join(repo, "my file.js"), "const value = 1;\n");
+    await execa("git", ["add", "my file.js"], { cwd: repo });
+    await execa("git", ["commit", "-m", "Add spaced file"], { cwd: repo });
+    await writeFile(path.join(repo, "my file.js"), "const value = 2;\n");
+
+    const changedPaths = await checkChangedFiles(
+      repo,
+      new Set(["my file.js"])
+    );
+
+    assert.deepEqual([...changedPaths], ["my file.js"]);
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});

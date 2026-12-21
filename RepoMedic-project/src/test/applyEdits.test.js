@@ -87,3 +87,46 @@ test("rejects a path outside the repository", async () => {
     await rm(repo, { recursive: true, force: true });
   }
 });
+test("matches multi-line text in a CRLF file and keeps CRLF", async () => {
+  const repo = await makeFolder();
+
+  try {
+    const filePath = path.join(repo, "example.js");
+    await writeFile(filePath, "function f() {\r\n  return 1;\r\n}\r\n", "utf8");
+
+    await applyEdits(repo, {
+      files: [
+        {
+          path: "example.js",
+          old_text: "function f() {\n  return 1;",
+          new_text: "function f() {\n  return 2;"
+        }
+      ]
+    });
+
+    assert.equal(
+      await readFile(filePath, "utf8"),
+      "function f() {\r\n  return 2;\r\n}\r\n"
+    );
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});
+
+test("records ./-prefixed paths the way git reports them", async () => {
+  const repo = await makeFolder();
+
+  try {
+    await writeFile(path.join(repo, "example.js"), "const value = 1;\n", "utf8");
+
+    const changedPaths = await applyEdits(repo, {
+      files: [
+        { path: "./example.js", old_text: "1", new_text: "2" }
+      ]
+    });
+
+    assert.deepEqual([...changedPaths], ["example.js"]);
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});

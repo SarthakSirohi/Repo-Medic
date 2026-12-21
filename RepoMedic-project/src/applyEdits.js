@@ -11,9 +11,18 @@ export async function applyEdits(
   const changedPaths = new Set();
 
   for (const edit of plan.files) {
-    const parts = edit.path.split(/[\\/]/);
+    // Drop "" and "." segments so "./src//a.js" is recorded as "src/a.js",
+    // the same spelling git status uses.
+    const parts = edit.path
+      .split(/[\\/]/)
+      .filter((part) => part !== "" && part !== ".");
 
-    if (!edit.path || path.isAbsolute(edit.path) || parts.includes("..")) {
+    if (
+      !edit.path ||
+      parts.length === 0 ||
+      path.isAbsolute(edit.path) ||
+      parts.includes("..")
+    ) {
       throw new Error("The edit has an unsafe file path.");
     }
 
@@ -51,7 +60,16 @@ export async function applyEdits(
     }
 
     const currentText = newContents.get(filePath);
-    const oldText = edit.old_text;
+    let oldText = edit.old_text;
+    let newText = edit.new_text;
+
+    // Models write "\n". On Windows (core.autocrlf) files are checked out
+    // with "\r\n", so multi-line text would never match. Use the file's style.
+    if (currentText.includes("\r\n")) {
+      oldText = oldText.replace(/\r?\n/g, "\r\n");
+      newText = newText.replace(/\r?\n/g, "\r\n");
+    }
+
     const firstMatch = currentText.indexOf(oldText);
 
     if (
@@ -64,7 +82,7 @@ export async function applyEdits(
 
     const updatedText =
       currentText.slice(0, firstMatch) +
-      edit.new_text +
+      newText +
       currentText.slice(firstMatch + oldText.length);
 
     newContents.set(filePath, updatedText);
